@@ -1,0 +1,1273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Image Segmentation — Region Growing + Split & Merge</title>
+  <style>
+    :root{
+      --bg:#0b1020;
+      --card:rgba(255,255,255,0.06);
+      --card2:rgba(255,255,255,0.09);
+      --stroke:rgba(255,255,255,0.12);
+      --text:rgba(255,255,255,0.9);
+      --muted:rgba(255,255,255,0.65);
+      --accent:#7c5cff;
+      --accent2:#00d4ff;
+      --good:#36d399;
+      --warn:#fbbf24;
+      --bad:#fb7185;
+      --shadow: 0 22px 60px rgba(0,0,0,0.45);
+      --radius: 18px;
+    }
+
+    *{ box-sizing:border-box; }
+    body{
+      margin:0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      color:var(--text);
+      background:
+        radial-gradient(1200px 600px at 10% 10%, rgba(124,92,255,0.22), transparent 60%),
+        radial-gradient(900px 520px at 90% 20%, rgba(0,212,255,0.18), transparent 55%),
+        radial-gradient(1000px 600px at 50% 110%, rgba(54,211,153,0.12), transparent 60%),
+        var(--bg);
+      min-height:100vh;
+    }
+
+    .wrap{
+      max-width:1200px;
+      margin:0 auto;
+      padding:28px 16px 34px;
+    }
+
+    header{
+      display:flex;
+      align-items:flex-end;
+      justify-content:space-between;
+      gap:16px;
+      margin-bottom:18px;
+    }
+
+    .title{
+      display:flex;
+      flex-direction:column;
+      gap:6px;
+    }
+    h1{
+      margin:0;
+      font-size: clamp(20px, 2.2vw, 30px);
+      letter-spacing:0.2px;
+      line-height:1.1;
+    }
+    .subtitle{
+      color:var(--muted);
+      font-size: 13.5px;
+      line-height:1.35;
+      max-width: 820px;
+    }
+
+    .pill{
+      display:inline-flex;
+      gap:8px;
+      align-items:center;
+      padding:8px 12px;
+      border:1px solid var(--stroke);
+      border-radius:999px;
+      background: rgba(255,255,255,0.05);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+      font-size:12.5px;
+      color: var(--muted);
+      user-select:none;
+    }
+    .dot{
+      width:9px;height:9px;border-radius:50%;
+      background: linear-gradient(45deg, var(--accent), var(--accent2));
+      box-shadow: 0 0 0 4px rgba(124,92,255,0.14);
+    }
+
+    .grid{
+      display:grid;
+      grid-template-columns: 380px 1fr;
+      gap:16px;
+    }
+
+    @media (max-width: 980px){
+      .grid{ grid-template-columns: 1fr; }
+    }
+
+    .card{
+      background: var(--card);
+      border:1px solid var(--stroke);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow:hidden;
+    }
+
+    .card .hd{
+      padding:14px 14px 10px;
+      border-bottom:1px solid var(--stroke);
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.06), transparent);
+    }
+
+    .card .hd .left{
+      display:flex;
+      flex-direction:column;
+      gap:2px;
+    }
+
+    .card .hd h2{
+      margin:0;
+      font-size:14px;
+      letter-spacing:.2px;
+    }
+    .card .hd .small{
+      font-size:12px;
+      color:var(--muted);
+    }
+
+    .content{
+      padding:14px;
+      display:flex;
+      flex-direction:column;
+      gap:12px;
+    }
+
+    .drop{
+      border:1px dashed rgba(255,255,255,0.24);
+      border-radius:14px;
+      padding:14px;
+      background: rgba(255,255,255,0.04);
+      display:flex;
+      flex-direction:column;
+      gap:10px;
+      transition: .2s ease;
+    }
+    .drop.drag{
+      border-color: rgba(0,212,255,0.65);
+      background: rgba(0,212,255,0.06);
+      transform: translateY(-1px);
+    }
+    .drop .row{
+      display:flex;
+      gap:10px;
+      align-items:center;
+      justify-content:space-between;
+      flex-wrap:wrap;
+    }
+    .btn{
+      appearance:none;
+      border:none;
+      padding:10px 12px;
+      border-radius:12px;
+      background: linear-gradient(135deg, rgba(124,92,255,0.95), rgba(0,212,255,0.85));
+      color:white;
+      cursor:pointer;
+      font-weight:600;
+      font-size:13px;
+      box-shadow: 0 14px 30px rgba(0,0,0,0.35);
+      transition: transform .15s ease, filter .15s ease;
+    }
+    .btn:hover{ transform: translateY(-1px); filter: brightness(1.03); }
+    .btn:active{ transform: translateY(0); filter: brightness(.98); }
+
+    .btn.ghost{
+      background: rgba(255,255,255,0.06);
+      border:1px solid var(--stroke);
+      box-shadow:none;
+      color: var(--text);
+      font-weight:600;
+    }
+
+    .btn.small{
+      padding:8px 10px;
+      border-radius:10px;
+      font-size:12.5px;
+    }
+
+    input[type="file"]{ display:none; }
+
+    .hint{
+      color:var(--muted);
+      font-size:12.5px;
+      line-height:1.35;
+    }
+
+    .segmode{
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap:10px;
+    }
+
+    .modebtn{
+      padding:12px;
+      border-radius:14px;
+      border:1px solid var(--stroke);
+      background: rgba(255,255,255,0.05);
+      cursor:pointer;
+      transition:.15s ease;
+      text-align:left;
+      display:flex;
+      flex-direction:column;
+      gap:6px;
+      min-height:74px;
+    }
+    .modebtn strong{ font-size:13px; }
+    .modebtn span{ font-size:12px; color:var(--muted); line-height:1.3; }
+    .modebtn.active{
+      border-color: rgba(124,92,255,0.65);
+      background: rgba(124,92,255,0.10);
+      box-shadow: 0 14px 40px rgba(124,92,255,0.10);
+      transform: translateY(-1px);
+    }
+
+    .controls{
+      display:flex;
+      flex-direction:column;
+      gap:10px;
+    }
+
+    .control{
+      background: rgba(255,255,255,0.04);
+      border:1px solid var(--stroke);
+      border-radius:14px;
+      padding:12px;
+      display:flex;
+      flex-direction:column;
+      gap:8px;
+    }
+
+    .control .top{
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      gap:10px;
+    }
+    .label{
+      font-size:12.5px;
+      color:var(--muted);
+    }
+    .value{
+      font-size:12.5px;
+      color: rgba(255,255,255,0.88);
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"]{
+      width:100%;
+      accent-color: var(--accent2);
+    }
+
+    .toggles{
+      display:flex;
+      gap:10px;
+      flex-wrap:wrap;
+      margin-top:4px;
+    }
+
+    .chip{
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      padding:9px 10px;
+      border-radius:999px;
+      border:1px solid var(--stroke);
+      background: rgba(255,255,255,0.05);
+      cursor:pointer;
+      user-select:none;
+      font-size:12.5px;
+      color: var(--muted);
+      transition:.15s ease;
+    }
+    .chip input{ display:none; }
+    .chip.on{
+      background: rgba(54,211,153,0.10);
+      border-color: rgba(54,211,153,0.40);
+      color: rgba(255,255,255,0.88);
+    }
+
+    .actions{
+      display:flex;
+      gap:10px;
+      flex-wrap:wrap;
+    }
+
+    .status{
+      padding:10px 12px;
+      border-radius:14px;
+      border:1px solid var(--stroke);
+      background: rgba(255,255,255,0.04);
+      color:var(--muted);
+      font-size:12.5px;
+      line-height:1.35;
+    }
+
+    /* Viewer */
+    .viewer{
+      padding:14px;
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap:14px;
+    }
+
+    @media (max-width: 900px){
+      .viewer{ grid-template-columns: 1fr; }
+    }
+
+    .canvasCard{
+      border:1px solid var(--stroke);
+      border-radius: var(--radius);
+      background: rgba(255,255,255,0.04);
+      overflow:hidden;
+    }
+    .canvasCard .bar{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      padding:10px 12px;
+      border-bottom:1px solid var(--stroke);
+      color:var(--muted);
+      font-size:12.5px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.05), transparent);
+    }
+
+    .canvasWrap{
+      position:relative;
+      padding:12px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      min-height: 360px;
+    }
+
+    canvas{
+      max-width:100%;
+      height:auto;
+      border-radius:14px;
+      box-shadow: 0 16px 50px rgba(0,0,0,0.35);
+      background: rgba(0,0,0,0.18);
+    }
+
+    .badge{
+      display:inline-flex;
+      align-items:center;
+      gap:6px;
+      font-size:12px;
+      padding:6px 10px;
+      border-radius:999px;
+      border:1px solid var(--stroke);
+      background: rgba(255,255,255,0.05);
+      color: rgba(255,255,255,0.82);
+    }
+
+    .kbd{
+      padding:2px 6px;
+      border:1px solid var(--stroke);
+      border-radius:8px;
+      background: rgba(255,255,255,0.04);
+      font-size:11px;
+      color: rgba(255,255,255,0.82);
+    }
+
+    .footerNote{
+      margin-top:14px;
+      color: rgba(255,255,255,0.55);
+      font-size:12px;
+      line-height:1.4;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="title">
+        <h1>Image Segmentation by <span style="color:var(--accent2)">Region Growing</span> & <span style="color:var(--accent)">Split–Merge</span></h1>
+        <div class="subtitle">
+          Upload an image → choose a method → tune thresholds → get segmented output.
+          <br/>For Region Growing: <b>click on the original image</b> to set the seed point.
+        </div>
+      </div>
+      <div class="pill"><span class="dot"></span> Client-side • HTML/CSS/JS • No server</div>
+    </header>
+
+    <div class="grid">
+      <!-- Left: Controls -->
+      <section class="card">
+        <div class="hd">
+          <div class="left">
+            <h2>Controls</h2>
+            <div class="small">Upload • Choose method • Adjust parameters</div>
+          </div>
+          <span class="badge">Seed: <span id="seedText">none</span></span>
+        </div>
+
+        <div class="content">
+          <div id="drop" class="drop">
+            <div class="row">
+              <div>
+                <div style="font-weight:700; font-size:13px;">Upload image</div>
+                <div class="hint">Drag & drop here or pick a file (JPG/PNG/WebP).</div>
+              </div>
+              <div class="actions">
+                <label class="btn small" for="fileInput">Choose File</label>
+                <button id="btnLoadSample" class="btn ghost small" type="button">Load Sample</button>
+              </div>
+            </div>
+            <input id="fileInput" type="file" accept="image/*"/>
+          </div>
+
+          <div class="segmode">
+            <button id="modeGrow" class="modebtn active" type="button">
+              <strong>Region Growing</strong>
+              <span>Click seed → grow by intensity similarity.</span>
+            </button>
+            <button id="modeSplit" class="modebtn" type="button">
+              <strong>Split & Merge</strong>
+              <span>Quadtree split by variance → merge similar blocks.</span>
+            </button>
+          </div>
+
+          <div class="controls">
+            <!-- Shared -->
+            <div class="control">
+              <div class="top">
+                <div class="label">Downscale (speed)</div>
+                <div class="value"><span id="downVal">1</span>x</div>
+              </div>
+              <input id="downscale" type="range" min="1" max="4" step="1" value="1"/>
+              <div class="hint">Higher downscale = faster but lower detail.</div>
+            </div>
+
+            <!-- Region Growing params -->
+            <div id="growControls" class="control">
+              <div class="top">
+                <div class="label">Grow threshold (0–100)</div>
+                <div class="value" id="growThVal">18</div>
+              </div>
+              <input id="growTh" type="range" min="0" max="100" step="1" value="18"/>
+              <div class="hint">Lower = stricter region (smaller). Higher = more pixels included.</div>
+
+              <div class="top" style="margin-top:6px;">
+                <div class="label">Connectivity</div>
+                <div class="value" id="connVal">4-neighborhood</div>
+              </div>
+              <input id="conn" type="range" min="4" max="8" step="4" value="4"/>
+              <div class="hint">4-neighborhood is cleaner; 8 includes diagonals.</div>
+            </div>
+
+            <!-- Split/Merge params -->
+            <div id="splitControls" class="control" style="display:none;">
+              <div class="top">
+                <div class="label">Variance threshold (0–6000)</div>
+                <div class="value" id="varVal">900</div>
+              </div>
+              <input id="varTh" type="range" min="0" max="6000" step="25" value="900"/>
+              <div class="hint">Lower = more splitting (many blocks). Higher = fewer blocks.</div>
+
+              <div class="top" style="margin-top:6px;">
+                <div class="label">Min block size (px)</div>
+                <div class="value" id="minBlockVal">8</div>
+              </div>
+              <input id="minBlock" type="range" min="2" max="64" step="2" value="8"/>
+              <div class="hint">Small blocks capture details but slower.</div>
+
+              <div class="top" style="margin-top:6px;">
+                <div class="label">Merge tolerance (0–80)</div>
+                <div class="value" id="mergeVal">14</div>
+              </div>
+              <input id="mergeTol" type="range" min="0" max="80" step="1" value="14"/>
+              <div class="hint">Higher merges more neighboring blocks with similar mean intensity.</div>
+            </div>
+
+            <div class="toggles">
+              <label class="chip on" id="chipOverlay">
+                <input id="overlay" type="checkbox" checked/>
+                Overlay edges
+              </label>
+              <label class="chip" id="chipMask">
+                <input id="showMask" type="checkbox"/>
+                Show mask only
+              </label>
+              <label class="chip" id="chipGray">
+                <input id="toGray" type="checkbox" checked/>
+                Use grayscale
+              </label>
+            </div>
+
+            <div class="actions">
+              <button id="btnRun" class="btn" type="button">Run Segmentation</button>
+              <button id="btnReset" class="btn ghost" type="button">Reset</button>
+              <button id="btnDownload" class="btn ghost" type="button">Download Result</button>
+            </div>
+
+            <div class="status" id="status">
+              Tip: For <b>Region Growing</b>, click on the <b>Original</b> image to set seed → then press <b>Run</b>.
+            </div>
+
+            <div class="footerNote">
+              Notes: This is a learning-friendly implementation. For very large images, increase <b>Downscale</b> to improve performance.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Viewer -->
+      <section class="card">
+        <div class="hd">
+          <div class="left">
+            <h2>Preview</h2>
+            <div class="small">Original vs Segmented output</div>
+          </div>
+          <span class="badge">Click seed: <span class="kbd">Left Click</span> on Original</span>
+        </div>
+
+        <div class="viewer">
+          <div class="canvasCard">
+            <div class="bar">
+              <span>Original</span>
+              <span class="badge">Canvas</span>
+            </div>
+            <div class="canvasWrap">
+              <canvas id="cOrig" width="560" height="420"></canvas>
+            </div>
+          </div>
+
+          <div class="canvasCard">
+            <div class="bar">
+              <span>Result</span>
+              <span class="badge">Output</span>
+            </div>
+            <div class="canvasWrap">
+              <canvas id="cRes" width="560" height="420"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+<script>
+(() => {
+  // ===== Helpers =====
+  const $ = (id) => document.getElementById(id);
+
+  const state = {
+    img: null,
+    imgW: 0,
+    imgH: 0,
+    seed: null, // {x,y}
+    method: "grow", // "grow" or "split"
+    scaled: { w: 0, h: 0, factor: 1 }
+  };
+
+  const cOrig = $("cOrig");
+  const cRes  = $("cRes");
+  const octx = cOrig.getContext("2d", { willReadFrequently:true });
+  const rctx = cRes.getContext("2d", { willReadFrequently:true });
+
+  const status = (msg, kind="info") => {
+    const el = $("status");
+    el.innerHTML = msg;
+    el.style.borderColor =
+      kind==="good" ? "rgba(54,211,153,0.45)" :
+      kind==="warn" ? "rgba(251,191,36,0.45)" :
+      kind==="bad"  ? "rgba(251,113,133,0.45)" :
+                      "rgba(255,255,255,0.12)";
+    el.style.background =
+      kind==="good" ? "rgba(54,211,153,0.08)" :
+      kind==="warn" ? "rgba(251,191,36,0.06)" :
+      kind==="bad"  ? "rgba(251,113,133,0.06)" :
+                      "rgba(255,255,255,0.04)";
+  };
+
+  function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+
+  function drawEmpty(canvas, ctx, label){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    // soft placeholder
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.strokeStyle = "rgba(255,255,255,0.10)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(12, 12, canvas.width-24, canvas.height-24, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(255,255,255,0.65)";
+    ctx.font = "600 14px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillText(label, canvas.width/2, canvas.height/2 - 10);
+
+    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    ctx.font = "12px system-ui";
+    ctx.fillText("Upload an image to start", canvas.width/2, canvas.height/2 + 14);
+    ctx.restore();
+  }
+
+  // ===== UI toggles chips =====
+  function syncChip(chipId, inputId){
+    const chip = $(chipId);
+    const inp = $(inputId);
+    const update = () => chip.classList.toggle("on", inp.checked);
+    chip.addEventListener("click", () => {
+      inp.checked = !inp.checked; update();
+    });
+    update();
+  }
+  syncChip("chipOverlay","overlay");
+  syncChip("chipMask","showMask");
+  syncChip("chipGray","toGray");
+
+  // ===== Mode switching =====
+  function setMode(m){
+    state.method = m;
+    $("modeGrow").classList.toggle("active", m==="grow");
+    $("modeSplit").classList.toggle("active", m==="split");
+    $("growControls").style.display = (m==="grow") ? "" : "none";
+    $("splitControls").style.display = (m==="split") ? "" : "none";
+    if(m==="grow"){
+      status('Tip: For <b>Region Growing</b>, click on the <b>Original</b> image to set seed → then press <b>Run</b>.');
+    } else {
+      status('Tip: For <b>Split & Merge</b>, adjust thresholds → press <b>Run</b>. Seed not needed.');
+    }
+  }
+  $("modeGrow").addEventListener("click", () => setMode("grow"));
+  $("modeSplit").addEventListener("click", () => setMode("split"));
+
+  // ===== Sliders =====
+  const bindVal = (rangeId, outId, fmt=(v)=>v) => {
+    const r = $(rangeId), out = $(outId);
+    const update = () => out.textContent = fmt(r.value);
+    r.addEventListener("input", update);
+    update();
+  };
+  bindVal("growTh","growThVal");
+  bindVal("varTh","varVal");
+  bindVal("minBlock","minBlockVal");
+  bindVal("mergeTol","mergeVal");
+  bindVal("downscale","downVal");
+  bindVal("conn","connVal", (v)=> (v==="8" ? "8-neighborhood" : "4-neighborhood"));
+
+  // ===== Upload handling =====
+  const drop = $("drop");
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("drag"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("drag"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("drag");
+    const f = e.dataTransfer.files?.[0];
+    if(f) loadFile(f);
+  });
+  $("fileInput").addEventListener("change", (e) => {
+    const f = e.target.files?.[0];
+    if(f) loadFile(f);
+  });
+
+  // load sample (simple synthetic image)
+  $("btnLoadSample").addEventListener("click", async () => {
+    // create a sample image via canvas
+    const tmp = document.createElement("canvas");
+    tmp.width = 720; tmp.height = 480;
+    const t = tmp.getContext("2d");
+    const g = t.createLinearGradient(0,0,tmp.width,tmp.height);
+    g.addColorStop(0,"#0ea5e9");
+    g.addColorStop(0.5,"#7c3aed");
+    g.addColorStop(1,"#22c55e");
+    t.fillStyle = g;
+    t.fillRect(0,0,tmp.width,tmp.height);
+
+    // shapes
+    t.fillStyle="rgba(255,255,255,0.85)";
+    t.beginPath(); t.arc(190,160,90,0,Math.PI*2); t.fill();
+    t.fillStyle="rgba(0,0,0,0.35)";
+    t.fillRect(360,90,260,170);
+    t.fillStyle="rgba(255,255,255,0.35)";
+    t.fillRect(390,120,200,110);
+
+    // noise
+    const im = t.getImageData(0,0,tmp.width,tmp.height);
+    for(let i=0;i<im.data.length;i+=4){
+      const n = (Math.random()-0.5)*18;
+      im.data[i]   = clamp(im.data[i]+n,0,255);
+      im.data[i+1] = clamp(im.data[i+1]+n,0,255);
+      im.data[i+2] = clamp(im.data[i+2]+n,0,255);
+    }
+    t.putImageData(im,0,0);
+
+    const url = tmp.toDataURL("image/png");
+    const img = new Image();
+    img.onload = () => setImage(img);
+    img.src = url;
+  });
+
+  function loadFile(file){
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => setImage(img);
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function setImage(img){
+    state.img = img;
+    state.seed = null;
+    $("seedText").textContent = "none";
+    status("Image loaded ✅ Now choose method and press Run. For Region Growing: click seed on Original.");
+    renderOriginal();
+    // clear result
+    rctx.clearRect(0,0,cRes.width,cRes.height);
+    drawEmpty(cRes, rctx, "Result will appear here");
+  }
+
+  // ===== Render original into canvas with downscale =====
+  function renderOriginal(){
+    if(!state.img){
+      drawEmpty(cOrig, octx, "Original image");
+      return;
+    }
+
+    const down = parseInt($("downscale").value,10);
+    const imgW = state.img.naturalWidth || state.img.width;
+    const imgH = state.img.naturalHeight || state.img.height;
+
+    state.imgW = imgW;
+    state.imgH = imgH;
+
+    // Fit to canvas size, but keep aspect ratio.
+    const maxW = cOrig.width, maxH = cOrig.height;
+    const scale = Math.min(maxW/imgW, maxH/imgH);
+    const drawW = Math.floor(imgW * scale);
+    const drawH = Math.floor(imgH * scale);
+    const offX = Math.floor((maxW - drawW)/2);
+    const offY = Math.floor((maxH - drawH)/2);
+
+    // We'll do segmentation on a hidden working canvas with extra downscale.
+    const workW = Math.max(2, Math.floor(drawW / down));
+    const workH = Math.max(2, Math.floor(drawH / down));
+    state.scaled = { w: workW, h: workH, factor: down, drawW, drawH, offX, offY };
+
+    octx.clearRect(0,0,cOrig.width,cOrig.height);
+
+    // background
+    octx.save();
+    octx.fillStyle = "rgba(255,255,255,0.03)";
+    octx.fillRect(0,0,cOrig.width,cOrig.height);
+    octx.restore();
+
+    octx.drawImage(state.img, offX, offY, drawW, drawH);
+
+    // if seed set, draw marker
+    if(state.seed){
+      drawSeedMarker();
+    }
+  }
+
+  function drawSeedMarker(){
+    const {offX,offY,drawW,drawH} = state.scaled;
+    const sx = offX + (state.seed.x / state.scaled.w) * drawW;
+    const sy = offY + (state.seed.y / state.scaled.h) * drawH;
+    octx.save();
+    octx.beginPath();
+    octx.arc(sx,sy,6,0,Math.PI*2);
+    octx.fillStyle = "rgba(0,212,255,0.95)";
+    octx.fill();
+    octx.lineWidth = 2;
+    octx.strokeStyle = "rgba(255,255,255,0.9)";
+    octx.stroke();
+
+    octx.beginPath();
+    octx.arc(sx,sy,14,0,Math.PI*2);
+    octx.strokeStyle = "rgba(0,212,255,0.35)";
+    octx.lineWidth = 2;
+    octx.stroke();
+    octx.restore();
+  }
+
+  // Update original when downscale changes
+  $("downscale").addEventListener("input", () => {
+    if(state.img) renderOriginal();
+  });
+
+  // Click to set seed for region growing
+  cOrig.addEventListener("click", (e) => {
+    if(!state.img) return;
+
+    const rect = cOrig.getBoundingClientRect();
+    const cx = (e.clientX - rect.left) * (cOrig.width / rect.width);
+    const cy = (e.clientY - rect.top) * (cOrig.height / rect.height);
+
+    // Map click to drawn image area
+    const {offX,offY,drawW,drawH,w,h} = state.scaled;
+    if(cx < offX || cy < offY || cx > offX+drawW || cy > offY+drawH){
+      status("Click inside the image area to set the seed.", "warn");
+      return;
+    }
+
+    // Convert to work coords
+    const x = Math.floor(((cx - offX) / drawW) * w);
+    const y = Math.floor(((cy - offY) / drawH) * h);
+    state.seed = {x,y};
+    $("seedText").textContent = `${x}, ${y}`;
+    renderOriginal(); // redraw marker
+    status(`Seed set ✅ (${x}, ${y}). Now press <b>Run</b> for Region Growing.`, "good");
+  });
+
+  // ===== Core image access: make work ImageData (scaled) =====
+  function getWorkImageData(){
+    const {w,h,offX,offY,drawW,drawH} = state.scaled;
+
+    // draw into temp canvas at work size
+    const tmp = document.createElement("canvas");
+    tmp.width = w; tmp.height = h;
+    const tctx = tmp.getContext("2d", { willReadFrequently:true });
+
+    // Draw cropped image area only
+    // Use the original image directly for better sampling:
+    // compute crop in original image coordinates
+    const imgW = state.imgW, imgH = state.imgH;
+    // We used scale = drawW/imgW
+    const scale = drawW / imgW;
+    // crop region in original = the whole image (because we draw full img into drawW/drawH)
+    // so simply draw full image into work:
+    tctx.drawImage(state.img, 0, 0, w, h);
+
+    return tctx.getImageData(0,0,w,h);
+  }
+
+  function toGrayscale(imageData){
+    const d = imageData.data;
+    const gray = new Uint8ClampedArray(imageData.width * imageData.height);
+    for(let i=0, p=0;i<d.length;i+=4,p++){
+      // luminance
+      gray[p] = Math.round(0.2126*d[i] + 0.7152*d[i+1] + 0.0722*d[i+2]);
+    }
+    return gray;
+  }
+
+  // ===== Region Growing =====
+  function regionGrowing(gray, w, h, seedX, seedY, th, conn){
+    const mask = new Uint8ClampedArray(w*h); // 0/255
+    const visited = new Uint8ClampedArray(w*h);
+    const idx = (x,y)=> y*w+x;
+
+    const sI = gray[idx(seedX,seedY)];
+    const qx = new Int32Array(w*h);
+    const qy = new Int32Array(w*h);
+    let qh=0, qt=0;
+    qx[qt]=seedX; qy[qt]=seedY; qt++;
+    visited[idx(seedX,seedY)] = 1;
+
+    const neigh4 = [[1,0],[-1,0],[0,1],[0,-1]];
+    const neigh8 = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+    const neigh = (conn===8) ? neigh8 : neigh4;
+
+    while(qh<qt){
+      const x = qx[qh], y = qy[qh]; qh++;
+      const i = idx(x,y);
+      if(Math.abs(gray[i] - sI) <= th){
+        mask[i] = 255;
+        for(const [dx,dy] of neigh){
+          const nx=x+dx, ny=y+dy;
+          if(nx<0||ny<0||nx>=w||ny>=h) continue;
+          const ni=idx(nx,ny);
+          if(!visited[ni]){
+            visited[ni]=1;
+            qx[qt]=nx; qy[qt]=ny; qt++;
+          }
+        }
+      }
+    }
+    return mask;
+  }
+
+  // ===== Split & Merge (Quadtree) =====
+  // Split blocks until variance <= varTh OR block size <= minBlock.
+  // Then merge neighboring blocks with similar mean intensity (mergeTol).
+  function splitMerge(gray, w, h, varTh, minBlock, mergeTol){
+    // Regions stored as rectangles: {x,y,size, mean, var, id}
+    const regions = [];
+    let idCounter = 1;
+
+    function stats(x,y,size){
+      let sum=0, sum2=0, n=0;
+      const x2 = Math.min(w, x+size);
+      const y2 = Math.min(h, y+size);
+      for(let j=y;j<y2;j++){
+        let base = j*w + x;
+        for(let i=x;i<x2;i++){
+          const v = gray[base++];
+          sum += v;
+          sum2 += v*v;
+          n++;
+        }
+      }
+      const mean = sum / n;
+      const variance = (sum2 / n) - (mean*mean);
+      return {mean, variance};
+    }
+
+    function split(x,y,size){
+      const {mean, variance} = stats(x,y,size);
+      const canSplit = size > minBlock && variance > varTh;
+      if(!canSplit){
+        regions.push({x,y,size,mean,variance,id:idCounter++});
+        return;
+      }
+      const half = Math.floor(size/2);
+      if(half < 1){
+        regions.push({x,y,size,mean,variance,id:idCounter++});
+        return;
+      }
+      split(x,y,half);
+      split(x+half,y,half);
+      split(x,y+half,half);
+      split(x+half,y+half,half);
+    }
+
+    // Start with power-of-two sized root that covers image
+    const maxSide = Math.max(w,h);
+    const rootSize = 1 << Math.ceil(Math.log2(maxSide));
+    split(0,0,rootSize);
+
+    // Build label map (region id per pixel)
+    const label = new Int32Array(w*h);
+    for(const r of regions){
+      const x2 = Math.min(w, r.x + r.size);
+      const y2 = Math.min(h, r.y + r.size);
+      for(let y=r.y;y<y2;y++){
+        for(let x=r.x;x<x2;x++){
+          label[y*w+x] = r.id;
+        }
+      }
+    }
+
+    // Create maps: id -> region data
+    const byId = new Map();
+    for(const r of regions) byId.set(r.id, r);
+
+    // Neighbor adjacency by scanning boundaries
+    const adj = new Map(); // id -> Set(ids)
+    const addEdge = (a,b)=>{
+      if(a===b || a===0 || b===0) return;
+      if(!adj.has(a)) adj.set(a,new Set());
+      if(!adj.has(b)) adj.set(b,new Set());
+      adj.get(a).add(b);
+      adj.get(b).add(a);
+    };
+
+    // horizontal boundaries
+    for(let y=0;y<h;y++){
+      for(let x=1;x<w;x++){
+        const a=label[y*w+x-1], b=label[y*w+x];
+        if(a!==b) addEdge(a,b);
+      }
+    }
+    // vertical boundaries
+    for(let y=1;y<h;y++){
+      for(let x=0;x<w;x++){
+        const a=label[(y-1)*w+x], b=label[y*w+x];
+        if(a!==b) addEdge(a,b);
+      }
+    }
+
+    // Union-Find for merging
+    const parent = new Int32Array(idCounter+1);
+    for(let i=0;i<parent.length;i++) parent[i]=i;
+    const find = (a)=>{ while(parent[a]!==a){ parent[a]=parent[parent[a]]; a=parent[a]; } return a; };
+    const union = (a,b)=>{
+      a=find(a); b=find(b);
+      if(a===b) return;
+      parent[b]=a;
+    };
+
+    // Merge if mean difference <= mergeTol (iteratively)
+    // Simple one-pass is ok; you can repeat for stronger merges.
+    for(const [a, neighSet] of adj.entries()){
+      const ra = byId.get(a);
+      if(!ra) continue;
+      for(const b of neighSet){
+        const rb = byId.get(b);
+        if(!rb) continue;
+        if(Math.abs(ra.mean - rb.mean) <= mergeTol){
+          union(a,b);
+        }
+      }
+    }
+
+    // Build final groups -> compute group mean
+    const groupSum = new Map();
+    const groupCount = new Map();
+    for(let p=0;p<w*h;p++){
+      const id = label[p];
+      const g = find(id);
+      label[p] = g;
+      const v = gray[p];
+      groupSum.set(g, (groupSum.get(g)||0) + v);
+      groupCount.set(g, (groupCount.get(g)||0) + 1);
+    }
+    const groupMean = new Map();
+    for(const [g, s] of groupSum.entries()){
+      groupMean.set(g, s / groupCount.get(g));
+    }
+
+    return {label, groupMean};
+  }
+
+  // ===== Render result =====
+  function renderMaskAsImage(mask, w, h, options){
+    // options: {showMaskOnly, overlayEdges, baseImageData, grayArray}
+    const {showMaskOnly, overlayEdges, baseRGBA} = options;
+
+    const out = new ImageData(w, h);
+    const d = out.data;
+
+    if(showMaskOnly){
+      for(let p=0;p<w*h;p++){
+        const m = mask[p];
+        const i = p*4;
+        d[i]=m; d[i+1]=m; d[i+2]=m; d[i+3]=255;
+      }
+    } else {
+      // start from base image
+      d.set(baseRGBA);
+
+      // apply tint to segmented area (mask==255)
+      for(let p=0;p<w*h;p++){
+        if(mask[p]===255){
+          const i=p*4;
+          // teal tint mix
+          d[i]   = Math.round(d[i]*0.55 + 0*0.45);
+          d[i+1] = Math.round(d[i+1]*0.55 + 212*0.45);
+          d[i+2] = Math.round(d[i+2]*0.55 + 255*0.45);
+        } else {
+          const i=p*4;
+          // darken outside
+          d[i]   = Math.round(d[i]*0.55);
+          d[i+1] = Math.round(d[i+1]*0.55);
+          d[i+2] = Math.round(d[i+2]*0.55);
+        }
+        d[p*4+3]=255;
+      }
+
+      if(overlayEdges){
+        const edges = computeMaskEdges(mask, w, h);
+        for(let p=0;p<w*h;p++){
+          if(edges[p]===255){
+            const i=p*4;
+            d[i]=255; d[i+1]=255; d[i+2]=255;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function computeMaskEdges(mask, w, h){
+    const e = new Uint8ClampedArray(w*h);
+    for(let y=1;y<h-1;y++){
+      for(let x=1;x<w-1;x++){
+        const p=y*w+x;
+        const v=mask[p];
+        if(v===0) continue;
+        if(mask[p-1]!==v || mask[p+1]!==v || mask[p-w]!==v || mask[p+w]!==v){
+          e[p]=255;
+        }
+      }
+    }
+    return e;
+  }
+
+  function renderLabels(label, groupMean, w, h, options){
+    const {showMaskOnly, overlayEdges, baseRGBA} = options;
+    const out = new ImageData(w,h);
+    const d = out.data;
+
+    if(showMaskOnly){
+      // show group mean as grayscale
+      for(let p=0;p<w*h;p++){
+        const g = label[p];
+        const m = Math.round(groupMean.get(g) || 0);
+        const i=p*4;
+        d[i]=m; d[i+1]=m; d[i+2]=m; d[i+3]=255;
+      }
+    } else {
+      d.set(baseRGBA);
+      // tint by group mean (pseudo color using mean)
+      for(let p=0;p<w*h;p++){
+        const g = label[p];
+        const mean = groupMean.get(g) || 0;
+        const i=p*4;
+
+        // create a smooth tint from mean (no fixed palette, but deterministic)
+        const t = mean / 255;
+        const r = Math.round(40 + 215*(1-t));
+        const gcol = Math.round(80 + 175*(t));
+        const b = Math.round(120 + 135*(0.5 + (t-0.5)));
+
+        // mix
+        d[i]   = Math.round(d[i]*0.45 + r*0.55);
+        d[i+1] = Math.round(d[i+1]*0.45 + gcol*0.55);
+        d[i+2] = Math.round(d[i+2]*0.45 + b*0.55);
+        d[i+3] = 255;
+      }
+
+      if(overlayEdges){
+        const edges = computeLabelEdges(label, w, h);
+        for(let p=0;p<w*h;p++){
+          if(edges[p]===255){
+            const i=p*4;
+            d[i]=255; d[i+1]=255; d[i+2]=255;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function computeLabelEdges(label, w, h){
+    const e = new Uint8ClampedArray(w*h);
+    for(let y=1;y<h-1;y++){
+      for(let x=1;x<w-1;x++){
+        const p=y*w+x;
+        const v=label[p];
+        if(label[p-1]!==v || label[p+1]!==v || label[p-w]!==v || label[p+w]!==v){
+          e[p]=255;
+        }
+      }
+    }
+    return e;
+  }
+
+  // Draw work ImageData to result canvas fitting the same display as original
+  function drawWorkToResult(workImageData){
+    const {w,h,offX,offY,drawW,drawH} = state.scaled;
+
+    // First: clear and paint background
+    rctx.clearRect(0,0,cRes.width,cRes.height);
+    rctx.fillStyle = "rgba(255,255,255,0.03)";
+    rctx.fillRect(0,0,cRes.width,cRes.height);
+
+    // Draw workImageData to a temp canvas
+    const tmp = document.createElement("canvas");
+    tmp.width = w; tmp.height = h;
+    tmp.getContext("2d").putImageData(workImageData,0,0);
+
+    // Draw scaled to match original placement
+    rctx.drawImage(tmp, offX, offY, drawW, drawH);
+  }
+
+  // ===== Run segmentation =====
+  async function run(){
+    if(!state.img){
+      status("Please upload an image first.", "warn");
+      return;
+    }
+
+    // Always re-render original in case seed marker etc.
+    renderOriginal();
+
+    const overlayEdges = $("overlay").checked;
+    const showMaskOnly = $("showMask").checked;
+    const useGray = $("toGray").checked;
+
+    status("Processing… please wait.", "info");
+
+    // get work data
+    const imgData = getWorkImageData();
+    const w = imgData.width, h = imgData.height;
+
+    // base RGBA
+    const baseRGBA = new Uint8ClampedArray(imgData.data); // copy
+
+    // convert to grayscale array for segmentation
+    let gray;
+    if(useGray){
+      gray = toGrayscale(imgData);
+    } else {
+      // If not grayscale, we still need an intensity-like value for these methods.
+      gray = toGrayscale(imgData);
+    }
+
+    // yield to UI
+    await new Promise(r => setTimeout(r, 10));
+
+    if(state.method === "grow"){
+      if(!state.seed){
+        status('Region Growing needs a seed. Click on the <b>Original</b> image to set a seed point.', "warn");
+        return;
+      }
+      const th = parseInt($("growTh").value,10);
+      const conn = parseInt($("conn").value,10);
+      const {x,y} = state.seed;
+
+      const mask = regionGrowing(gray, w, h, x, y, th, conn);
+      const out = renderMaskAsImage(mask, w, h, {showMaskOnly, overlayEdges, baseRGBA});
+      drawWorkToResult(out);
+      status(`Done ✅ Region Growing. Threshold=${th}, Connectivity=${conn}.`, "good");
+    } else {
+      const varTh = parseInt($("varTh").value,10);
+      const minBlock = parseInt($("minBlock").value,10);
+      const mergeTol = parseInt($("mergeTol").value,10);
+
+      const {label, groupMean} = splitMerge(gray, w, h, varTh, minBlock, mergeTol);
+      const out = renderLabels(label, groupMean, w, h, {showMaskOnly, overlayEdges, baseRGBA});
+      drawWorkToResult(out);
+      status(`Done ✅ Split & Merge. VarTh=${varTh}, MinBlock=${minBlock}px, MergeTol=${mergeTol}.`, "good");
+    }
+  }
+
+  $("btnRun").addEventListener("click", run);
+
+  $("btnReset").addEventListener("click", () => {
+    state.seed = null;
+    $("seedText").textContent = "none";
+    if(state.img){
+      renderOriginal();
+      rctx.clearRect(0,0,cRes.width,cRes.height);
+      drawEmpty(cRes, rctx, "Result will appear here");
+      status("Reset ✅ Choose method and press Run. For Region Growing: click seed.");
+    } else {
+      drawEmpty(cOrig, octx, "Original image");
+      drawEmpty(cRes, rctx, "Result will appear here");
+      status("Reset ✅ Upload an image to start.");
+    }
+  });
+
+  $("btnDownload").addEventListener("click", () => {
+    // download result canvas
+    const a = document.createElement("a");
+    a.download = "segmented_result.png";
+    a.href = cRes.toDataURL("image/png");
+    a.click();
+  });
+
+  // initial placeholders
+  drawEmpty(cOrig, octx, "Original image");
+  drawEmpty(cRes, rctx, "Result will appear here");
+
+  // roundRect polyfill for older browsers
+  if(!CanvasRenderingContext2D.prototype.roundRect){
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+      const min = Math.min(w, h) / 2;
+      r = Math.min(r, min);
+      this.beginPath();
+      this.moveTo(x + r, y);
+      this.arcTo(x + w, y, x + w, y + h, r);
+      this.arcTo(x + w, y + h, x, y + h, r);
+      this.arcTo(x, y + h, x, y, r);
+      this.arcTo(x, y, x + w, y, r);
+      this.closePath();
+      return this;
+    };
+  }
+})();
+</script>
+</body>
+</html>
